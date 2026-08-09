@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Number to Letter Finder (Multi)</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #000;
+      color: #fff;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: row;
+    }
+    
+    /* カメラ映像エリア */
+    .camera-container {
+      position: relative;
+      flex: 1;
+      height: 100vh;
+      background: #050505;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+    video { width: 100%; height: 100%; object-fit: contain; }
+    
+    /* 5つの結果表示スロット (数字＋アルファベットのカード) */
+    .multi-result-container {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      z-index: 10;
+      max-width: 95%;
+      overflow-x: auto;
+    }
+    .result-card {
+      background: rgba(0, 0, 0, 0.85);
+      border: 1.5px solid #444;
+      border-radius: 8px;
+      padding: 6px 8px;
+      text-align: center;
+      min-width: 72px;
+      transition: all 0.2s;
+    }
+    .result-card.active { border-color: #00ff66; box-shadow: 0 0 10px rgba(0, 255, 102, 0.4); }
+    
+    /* 数字とアルファベットのペア表示 */
+    .result-card .num-label { font-size: 13px; color: #aaa; font-weight: bold; letter-spacing: 1px; border-bottom: 1px solid #333; padding-bottom: 2px; }
+    .result-card .arrow { font-size: 10px; color: #666; margin: 2px 0 -2px 0; }
+    .result-card .letter-val { font-size: 32px; font-weight: bold; color: #00ff66; line-height: 1.1; }
+
+    .status {
+      position: absolute;
+      bottom: 8px;
+      left: 10px;
+      font-size: 10px;
+      color: #00ff66;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 3px 6px;
+      border-radius: 4px;
+      z-index: 10;
+    }
+
+    /* コンパクト電卓UI */
+    .keypad-container {
+      width: 170px;
+      height: 100vh;
+      background: #1c1c1e;
+      padding: 10px 6px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-left: 1px solid #333;
+      z-index: 20;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    button {
+      background: #2c2c2e;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 18px;
+      padding: 10px 0;
+      font-weight: bold;
+    }
+    button:active { background: #48484a; }
+    button.btn-clear { background: #ff453a; font-size: 13px; }
+    button.btn-scan { background: #0a84ff; font-size: 11px; padding: 10px 2px; }
+  </style>
+</head>
+<body>
+
+  <!-- カメラエリア ＆ 結果カード（数字とアルファベットが一緒に並ぶ） -->
+  <div class="camera-container">
+    <video id="video" autoplay playsinline muted></video>
+    
+    <div class="multi-result-container">
+      <div class="result-card active" id="card-0">
+        <div class="num-label" id="label-0">---</div>
+        <div class="arrow">↓</div>
+        <div class="letter-val" id="letter-0">-</div>
+      </div>
+      <div class="result-card" id="card-1">
+        <div class="num-label" id="label-1">---</div>
+        <div class="arrow">↓</div>
+        <div class="letter-val" id="letter-1">-</div>
+      </div>
+      <div class="result-card" id="card-2">
+        <div class="num-label" id="label-2">---</div>
+        <div class="arrow">↓</div>
+        <div class="letter-val" id="letter-2">-</div>
+      </div>
+      <div class="result-card" id="card-3">
+        <div class="num-label" id="label-3">---</div>
+        <div class="arrow">↓</div>
+        <div class="letter-val" id="letter-3">-</div>
+      </div>
+      <div class="result-card" id="card-4">
+        <div class="num-label" id="label-4">---</div>
+        <div class="arrow">↓</div>
+        <div class="letter-val" id="letter-4">-</div>
+      </div>
+    </div>
+
+    <div class="status" id="status">OCR準備中...</div>
+  </div>
+
+  <!-- コンパクト電卓 -->
+  <div class="keypad-container">
+    <div class="grid">
+      <button onclick="pressNum('1')">1</button>
+      <button onclick="pressNum('2')">2</button>
+      <button onclick="pressNum('3')">3</button>
+      <button onclick="pressNum('4')">4</button>
+      <button onclick="pressNum('5')">5</button>
+      <button onclick="pressNum('6')">6</button>
+      <button onclick="pressNum('7')">7</button>
+      <button onclick="pressNum('8')">8</button>
+      <button onclick="pressNum('9')">9</button>
+      <button class="btn-clear" onclick="clearCurrent()">C</button>
+      <button onclick="pressNum('0')">0</button>
+      <button class="btn-scan" onclick="scanImage()">再スキャン</button>
+      <button class="btn-clear" style="grid-column: span 3; font-size: 11px; padding: 6px 0;" onclick="clearAll()">全クリア</button>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('video');
+    const status = document.getElementById('status');
+
+    let targetNumbers = ["", "", "", "", ""];
+    let activeIndex = 0;
+    let detectedPairs = [];
+    let worker = null;
+
+    async function initCamera() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter(d => d.kind === 'videoinput');
+        
+        let targetDeviceId = null;
+        for (const dev of videoDevices) {
+          const label = dev.label.toLowerCase();
+          if (label.includes('back') || label.includes('rear') || label.includes('0')) {
+            targetDeviceId = dev.deviceId;
+            if (label.includes('wide') || label.includes('0.5')) break;
+          }
+        }
+
+        const constraints = {
+          video: targetDeviceId 
+            ? { deviceId: { exact: targetDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { facingMode: { exact: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+        };
+
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = stream;
+      } catch (e) {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        video.srcObject = stream;
+      }
+    }
+
+    async function initOCR() {
+      status.innerText = "OCRモデル読込中...";
+      worker = await Tesseract.createWorker('eng');
+      await worker.setParameters({
+        tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      });
+      status.innerText = "準備完了";
+      setInterval(scanImage, 2500);
+    }
+
+    async function scanImage() {
+      if (!worker || video.readyState !== 4) return;
+      status.innerText = "解析中...";
+
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const ret = await worker.recognize(canvas);
+      const words = ret.data.words;
+
+      let numbers = [];
+      let letters = [];
+
+      words.forEach(w => {
+        const text = w.text.trim();
+        if (/^\d{3}$/.test(text)) {
+          numbers.push({ text: text, bbox: w.bbox });
+        } else if (/^[A-Z]$/i.test(text)) {
+          letters.push({ text: text.toUpperCase(), bbox: w.bbox });
+        }
+      });
+
+      detectedPairs = [];
+      numbers.forEach(num => {
+        // 数字の近く（真下付近）にあるアルファベットを結びつける
+        let match = letters.find(lettr => {
+          const xDiff = Math.abs((num.bbox.x0 + num.bbox.x1)/2 - (lettr.bbox.x0 + lettr.bbox.x1)/2);
+          const yDiff = Math.abs((num.bbox.y0 + num.bbox.y1)/2 - (lettr.bbox.y0 + lettr.bbox.y1)/2);
+          return xDiff < 80 && yDiff < 100;
+        });
+
+        if (match) {
+          detectedPairs.push({ number: num.text, letter: match.text });
+        }
+      });
+
+      status.innerText = `検出数: ${detectedPairs.length}個`;
+      updateResults();
+    }
+
+    function pressNum(num) {
+      if (activeIndex >= 5) return;
+
+      if (targetNumbers[activeIndex].length < 3) {
+        targetNumbers[activeIndex] += num;
+        
+        if (targetNumbers[activeIndex].length === 3) {
+          if (activeIndex < 4) {
+            activeIndex++;
+          } else {
+            activeIndex = 5;
+          }
+        }
+        updateUI();
+        updateResults();
+      }
+    }
+
+    function clearCurrent() {
+      if (activeIndex === 5) activeIndex = 4;
+      targetNumbers[activeIndex] = "";
+      updateUI();
+      updateResults();
+    }
+
+    function clearAll() {
+      targetNumbers = ["", "", "", "", ""];
+      activeIndex = 0;
+      updateUI();
+      updateResults();
+    }
+
+    function updateUI() {
+      for (let i = 0; i < 5; i++) {
+        const card = document.getElementById(`card-${i}`);
+        const label = document.getElementById(`label-${i}`);
+        
+        const val = targetNumbers[i];
+        label.innerText = val ? val : `---`;
+
+        if (i === activeIndex) {
+          card.classList.add('active');
+        } else {
+          card.classList.remove('active');
+        }
+      }
+    }
+
+    function updateResults() {
+      for (let i = 0; i < 5; i++) {
+        const letterEl = document.getElementById(`letter-${i}`);
+        const num = targetNumbers[i];
+
+        if (num.length === 3) {
+          // 内部の判定ロジック：入力された3桁数値と同じ数値ペアを探し、真下の英字を取得
+          const found = detectedPairs.find(p => p.number === num);
+          if (found) {
+            letterEl.innerText = found.letter;
+            letterEl.style.color = "#00ff66"; // 発見：緑
+          } else {
+            letterEl.innerText = "?";
+            letterEl.style.color = "#888888"; // 未検出：グレー
+          }
+        } else {
+          letterEl.innerText = "-";
+          letterEl.style.color = "#00ff66";
+        }
+      }
+    }
+
+    window.onload = () => {
+      initCamera();
+      initOCR();
+    };
+  </script>
+</body>
+</html>
